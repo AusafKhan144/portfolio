@@ -1,6 +1,6 @@
 # ausafkhan.com: fix-up and redesign plan
 
-Status: in progress (2026-12-03). Owner: Ausaf. Decisions below were made by Ausaf on 2026-12-03.
+Status: done (2026-12-03). The redesign merged in PR 1 and ausafkhan.com serves it from a Git deploy. Owner: Ausaf. Decisions below were made by Ausaf on 2026-12-03.
 
 ## Where things stood
 
