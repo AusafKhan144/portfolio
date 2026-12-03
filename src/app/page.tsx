@@ -1,159 +1,227 @@
+// Every fact on this page comes from the portfolio-assistant corpus. Nothing invented.
+// Internal system and repo names stay off the page: each system is described by what it does.
+
 const GITHUB = "https://github.com/AusafKhan144";
 const LINKEDIN = "https://www.linkedin.com/in/ausaf--khan/";
+const CALENDLY = "https://calendly.com/kausaf141/30min";
 // Optional: set NEXT_PUBLIC_CONTACT_EMAIL in the Vercel project settings to show an email link.
 const EMAIL = process.env.NEXT_PUBLIC_CONTACT_EMAIL;
 
-const WORK = [
+type Case = {
+  when: string;
+  title: string;
+  problem: string;
+  did: string;
+  result: string;
+  stack: string;
+};
+
+const WORK: Case[] = [
+  {
+    when: "May 2025 to now",
+    title: "Distributed crawl workers on Pub/Sub",
+    problem:
+      "Pub/Sub delivers each message at least once, crawls can run for hours, and many workers run at the same time. Done naively, that means duplicate batches, stuck messages and retry loops that never end.",
+    did:
+      "Built the service. The backend takes a Postgres advisory lock per job and removes duplicate batches by content hash before anything is crawled. Workers pull up to 50 messages at a time and extend their leases for long scrapes. A batch gets 3 delivery attempts, then is marked Failed, and a harvest with zero rows counts as a failure, not a success.",
+    result:
+      "Collection on the projects moved onto it went from about 50M rows a year with the old scrapers to about 50M rows a week, roughly 52x. Every crawl is visible as a job with batches that are clearly Completed or Failed. I have written about 70% of its commits.",
+    stack: "Python, GCP Pub/Sub, Cloud Storage, Kubernetes",
+  },
+  {
+    when: "Oct 2024 to now",
+    title: "Orchestration backend and QA dashboard",
+    problem:
+      "By late 2024 the company had hundreds of spiders and no single place that knew what had run, what had failed and what had reached the client.",
+    did:
+      "Created a FastAPI backend with datasets, websites, jobs, batches and pipelines as first-class models, and a React dashboard the data team uses to check runs.",
+    result:
+      "It became the place that answers those questions. I have written about 72% of the backend's commits and about 65% of the dashboard's.",
+    stack: "FastAPI, PostgreSQL, React",
+  },
+  {
+    when: "Nov 2024 to now",
+    title: "Event-driven ETL framework",
+    problem:
+      "Every client dataset needed its scraped files merged, cleaned, compared with the previous run, validated and loaded into BigQuery, and each of those steps was its own piece of work.",
+    did:
+      "Designed a framework of stages driven by Pub/Sub. Consolidation reads with 8 parallel workers, every stage writes its output back to storage so each step can be checked, failures get 3 delivery attempts, and BigQuery loads only append, so a bad config cannot quietly create a stray table.",
+    result:
+      "About 75 datasets run on it, and a new source is added without touching the core. I designed the framework and its stage runner; a teammate has since written more of the per-dataset pipelines than I have.",
+    stack: "Python, Pub/Sub, Cloud Storage, BigQuery",
+  },
+  {
+    when: "2023 to now",
+    title: "Crawlers, and bot-protected retail sites",
+    problem:
+      "Some large retail sites sit behind commercial bot protection. The company was paying a hosted browser API per page, and it needed every store's prices across rosters of thousands of stores.",
+    did:
+      "Moved this crawling to self-hosted Camoufox, a hardened Firefox build, running through residential proxies, with one warmed session and three candidate IPs per store. The work runs on the crawl workers above, so it scales by adding workers instead of buying more API calls.",
+    result:
+      "One store comes back with 233 rows, every row priced, in about 4.5 minutes. Overall I have built 250+ crawlers across 30+ client projects.",
+    stack: "Python, Scrapy, Playwright, Camoufox",
+  },
+  {
+    when: "Aug 2025 to now",
+    title: "Natural-language-to-SQL endpoint",
+    problem:
+      "The data team wanted to ask plain-English questions over daily product snapshots, without a model ever being able to change or overload the database.",
+    did:
+      "Wrote every part: the query flow, the Gemini integration, a SQL validator and the security tests. The model's output is never trusted. The validator accepts a single SELECT, checked by parsing, and fails closed on any table it cannot identify. Queries run under a read-only role on a read replica with a 30-second timeout, and results are capped at 1,000 rows.",
+    result:
+      "People query the data without writing SQL, with a chart and short commentary. I hardened it after a pen test, and a dedicated test suite covers the validator and the read-only path.",
+    stack: "FastAPI, Gemini, PostgreSQL, sqlparse",
+  },
+  {
+    when: "Jul 2024 to now",
+    title: "Finance data stack",
+    problem: "Clients compare companies that report in different currencies and on different calendars.",
+    did:
+      "Created the collector for financials, share prices, SEC filings and FX rates; became the main author of the results API (currency conversion, growth rates, last-twelve-months figures); and started the forecasting service, an ensemble of Prophet, SARIMA and ETS with a 4-quarter horizon.",
+    result:
+      "Three services that work together over Pub/Sub. I have written about 59% of the collector's commits and about 65% of the API's.",
+    stack: "Python, FastAPI, PostgreSQL, BigQuery, Prophet",
+  },
+];
+
+type Entry = { when: string; title: string; body: string; stack: string; links?: { label: string; href: string }[] };
+
+const OWN: Entry[] = [
+  {
+    when: "Nov 2026",
+    title: "leadcheck",
+    body:
+      "Finds rows in B2B lead lists where a LinkedIn URL or email belongs to someone else. Most checks are deterministic, including an assignment-problem solve that catches shifted joins; only the ambiguous rows go to a Claude tool loop, and low-confidence verdicts go to a human. On a 43-row labelled set, rules alone pass 81.4% of rows and the full pipeline passes all of them. The README says plainly that the set is small and that a held-out set is still needed.",
+    stack: "Python, Pydantic, SciPy, Claude API",
+    links: [{ label: "Source", href: `${GITHUB}/leadcheck` }],
+  },
   {
     when: "2026",
     title: "semantic-redis-cache",
-    blurb:
-      "An open-source Python library that answers a repeated question from cache when the new wording means the same thing, so you stop paying for the same LLM call twice.",
-    tech: "Python, Redis, sentence embeddings",
-    points: [
-      "Each question is embedded locally, so the cache adds no per-query embedding bill.",
-      "A new question returns the stored answer when it is similar enough. The similarity threshold is yours to tune.",
-      "Results say whether they were a hit and how similar they were, with synchronous and async clients.",
-      "Seven unit tests, and releases to PyPI are automated with GitHub Actions.",
-    ],
+    body:
+      "An open-source Python library that answers a repeated question from cache when the new wording means the same thing, so you stop paying for the same LLM call twice. Embeddings are computed locally, the similarity threshold is yours to set, and every result says whether it was a hit.",
+    stack: "Python, Redis, sentence-transformers",
     links: [
-      { label: "On PyPI", href: "https://pypi.org/project/semantic-redis-cache/" },
+      { label: "PyPI", href: "https://pypi.org/project/semantic-redis-cache/" },
       { label: "Source", href: `${GITHUB}/semantic-redis-cache` },
     ],
   },
   {
     when: "2025 to 2026",
     title: "AI-maturity assessment platform",
-    blurb:
-      "An MVP I built for a founder: organisations answer a scored assessment and receive a radar-chart report with tiered recommendations.",
-    tech: "FastAPI, PostgreSQL on Supabase, React, TypeScript",
-    points: [
-      "Async FastAPI backend with SQLAlchemy and Alembic migrations. Sign-in is handled with Supabase tokens.",
-      "Questions are imported from spreadsheets. A scoring engine rates each dimension and an overall maturity level.",
-      "Reports are rendered to PDF and stored in cloud storage.",
-      "React and TypeScript frontend with charts and subscription tiers.",
-    ],
-    links: [],
+    body:
+      "A freelance MVP for a founder. Organisations answer a scored assessment and receive a radar-chart report with tiered recommendations, rendered to PDF.",
+    stack: "FastAPI, PostgreSQL on Supabase, React, TypeScript",
   },
   {
     when: "2026",
     title: "Self-hosted progress dashboard",
-    blurb:
-      "A personal dashboard for a language-learning service: daily snapshots, trend graphs, a review forecast, and push notifications on your phone from an installable web app.",
-    tech: "FastAPI, React, TypeScript, SQLite, Docker",
-    points: [
-      "A background poller captures a snapshot each day, so trends build up over time.",
-      "Web Push reminders arrive even when the app is closed.",
-      "Ships as a single container that serves the API and the built frontend.",
-    ],
+    body:
+      "Daily snapshots, trend graphs and a review forecast for a language-learning service, with phone notifications from an installable web app. Ships as one container.",
+    stack: "FastAPI, React, SQLite, Docker",
     links: [{ label: "Source", href: `${GITHUB}/renshuu-dash` }],
   },
   {
     when: "2024",
     title: "Carrier registry scraper",
-    blurb:
-      "Enter a range of carrier numbers and it pulls each carrier's public snapshot from the US federal registry, shows the results in a table, and exports them as CSV.",
-    tech: "Scrapy, Flask, pandas",
-    points: [
-      "A Scrapy spider runs from a simple web form, so non-technical staff can use it.",
-      "Paginated results, a loading state, validation and clear error pages.",
-      "One-click CSV download.",
-    ],
+    body:
+      "Pulls public carrier snapshots from the US federal registry for a range of carrier numbers, from a simple web form, with CSV export.",
+    stack: "Scrapy, Flask, pandas",
     links: [{ label: "Source", href: `${GITHUB}/safer-crawler` }],
   },
 ];
 
-const EXPERIENCE = [
-  {
-    when: "2026 to now",
-    title: "Senior software engineer",
-    blurb: "At a competitive-intelligence SaaS.",
-    points: [
-      "Ship updates to the company's production AI agents, improving the market and competitor answers customers receive.",
-      "Build backend services for a new voice agent that lets people ask questions by speaking.",
-      "Maintain the agents in production, refining how they retrieve and present data.",
-    ],
-  },
-  {
-    when: "2024 to 2025",
-    title: "Software engineer",
-    blurb: "Same company, data platform.",
-    points: [
-      "Redesigned a monolithic ETL job into an event-driven pipeline on Google Cloud Pub/Sub. The volume it can generate rose from about 50 million rows a year to about 50 million a week, with no added infrastructure (a year-over-year comparison).",
-      "Built a FastAPI control plane and React dashboards to schedule, monitor and pull logs for thousands of pipeline jobs. QA and operations use it daily.",
-    ],
-  },
-  {
-    when: "2022 to 2024",
-    title: "Junior software engineer",
-    blurb: "Same company, data collection.",
-    points: [
-      "Built and maintained site-specific crawlers in Scrapy and Playwright.",
-      "Collected millions of rows of data every day.",
-    ],
-  },
-];
+function SectionHead({ id, title, label }: { id: string; title: string; label: string }) {
+  return (
+    <div className="section-head">
+      <h2 id={id}>{title}</h2>
+      <span className="mono">{label}</span>
+    </div>
+  );
+}
 
 export default function Home() {
   return (
-    <div className="frame">
-      <aside className="rail">
-        <p className="name">Ausaf Khan</p>
-        <p className="role">Backend and AI engineer, freelance</p>
-        <p className="status"><i aria-hidden="true" /> Taking on new projects</p>
-        <p className="role" style={{ marginTop: "0.9rem" }}>Lahore, UTC+5</p>
-        <ul className="rail-links">
-          <li><a href={LINKEDIN}>LinkedIn</a></li>
-          <li><a href={GITHUB}>GitHub</a></li>
-          {EMAIL && <li><a href={`mailto:${EMAIL}`}>Email</a></li>}
-        </ul>
-        <ul className="jump" aria-label="Sections">
-          <li><a href="#work">Selected work</a></li>
-          <li><a href="#experience">Experience</a></li>
-          <li><a href="#offer">What I take on</a></li>
-          <li><a href="#contact">Contact</a></li>
-        </ul>
-      </aside>
+    <div className="page">
+      <header className="masthead mono">
+        <span>Ausaf Khan / Lahore, UTC+5</span>
+        <nav aria-label="Sections">
+          <a href="#work">Work</a>
+          <a href="#projects">Projects</a>
+          <a href="#experience">Experience</a>
+          <a href="#freelance">Freelance</a>
+          <a href="#contact">Contact</a>
+        </nav>
+      </header>
 
-      <main className="main">
-        <section className="hero">
-          <h1>I build the backends that data and AI features depend on.</h1>
-          <p className="lede">
-            Scrapers that survive site changes. Pipelines that hold up at volume. APIs your team can read. LLM
-            features that stop paying for the same answer twice.
+      <main>
+        <section className="intro" aria-labelledby="intro-h">
+          <h1 id="intro-h">I build the systems that collect, process and deliver data, and the AI features on top of them.</h1>
+          <p>
+            I am a software engineer at Watch My Competitor, a UK competitive-intelligence SaaS. I joined in November
+            2022 writing scrapers and grew into owning how the company&apos;s data is collected, processed and delivered:
+            orchestration, distributed crawl workers and an event-driven ETL framework. Over the last year I have moved
+            into AI, with a natural-language-to-SQL endpoint and a question-answering service over uploaded CSVs.
+          </p>
+          <p className="open">
+            I am open to AI engineer and backend engineer roles, and I take on freelance projects.{" "}
+            <a href={CALENDLY}>Book a 30-minute call</a>.
           </p>
 
-          <svg
-            className="pipeline"
-            viewBox="0 0 880 100"
-            role="img"
-            aria-label="A data pipeline: crawl, queue, store, answer"
-          >
-            <path className="rail-base" d="M20 40 H250 C290 40 290 20 330 20 H520 C560 20 560 52 600 52 H860" />
-            <path className="rail-path" pathLength="1" d="M20 40 H250 C290 40 290 20 330 20 H520 C560 20 560 52 600 52 H860" />
-            <g className="n1"><circle className="node" cx="20" cy="40" r="8" /><text x="8" y="76">crawl</text></g>
-            <g className="n2"><circle className="node" cx="330" cy="20" r="8" /><text x="330" y="56" textAnchor="middle">queue</text></g>
-            <g className="n3"><circle className="node" cx="600" cy="52" r="8" /><text x="600" y="88" textAnchor="middle">store</text></g>
-            <g className="n4"><circle className="node" cx="860" cy="52" r="8" /><text x="860" y="88" textAnchor="end">answer</text></g>
-          </svg>
+          <dl className="figures">
+            <div>
+              <dt>5B+ rows</dt>
+              <dd>in the BigQuery warehouse my pipelines feed. The company&apos;s total, not mine alone.</dd>
+            </div>
+            <div>
+              <dt>~52x</dt>
+              <dd>more rows after I built distributed crawl workers: about 50M a year to about 50M a week.</dd>
+            </div>
+            <div>
+              <dt>233 rows</dt>
+              <dd>from one bot-protected retail store in about 4.5 minutes, every row priced, on self-hosted browsers.</dd>
+            </div>
+          </dl>
+
+          {/* Reserved for the portfolio assistant (Phase 7). Hidden until it launches. */}
+          <div id="assistant" hidden />
         </section>
 
         <section className="section" id="work" aria-labelledby="work-h">
-          <h2 id="work-h">Selected work</h2>
+          <SectionHead id="work-h" title="Selected work" label="Watch My Competitor" />
           {WORK.map((w) => (
-            <article className="row" key={w.title}>
-              <div className="when">{w.when}</div>
+            <article className="entry" key={w.title}>
+              <div className="when mono">{w.when}</div>
               <div>
                 <h3>{w.title}</h3>
-                <p>{w.blurb}</p>
-                <p className="tech">{w.tech}</p>
-                <details>
-                  <summary>What I built</summary>
-                  <ul>{w.points.map((p) => <li key={p}>{p}</li>)}</ul>
-                </details>
-                {w.links.length > 0 && (
-                  <div className="links">
-                    {w.links.map((l) => <a key={l.href} href={l.href}>{l.label}</a>)}
+                <dl className="case">
+                  <div><dt>Problem</dt><dd>{w.problem}</dd></div>
+                  <div><dt>What I did</dt><dd>{w.did}</dd></div>
+                  <div><dt>Result</dt><dd>{w.result}</dd></div>
+                </dl>
+                <p className="stack mono">{w.stack}</p>
+              </div>
+            </article>
+          ))}
+          <p className="section-note">
+            Also: a question-answering service over uploaded CSVs (Aug 2025), the knowledge layer behind the
+            company&apos;s voice agent, and contributions to another team&apos;s AI chat backend, including moving all of
+            its model calls behind one gateway with a CI check that blocks direct provider clients.
+          </p>
+        </section>
+
+        <section className="section" id="projects" aria-labelledby="projects-h">
+          <SectionHead id="projects-h" title="Open source and freelance" label="Outside the day job" />
+          {OWN.map((p) => (
+            <article className="entry" key={p.title}>
+              <div className="when mono">{p.when}</div>
+              <div>
+                <h3>{p.title}</h3>
+                <p>{p.body}</p>
+                <p className="stack mono">{p.stack}</p>
+                {p.links && (
+                  <div className="links mono">
+                    {p.links.map((l) => <a key={l.href} href={l.href}>{l.label}</a>)}
                   </div>
                 )}
               </div>
@@ -162,61 +230,55 @@ export default function Home() {
         </section>
 
         <section className="section" id="experience" aria-labelledby="exp-h">
-          <h2 id="exp-h">Four years in production</h2>
-          {EXPERIENCE.map((e) => (
-            <article className="row" key={e.title}>
-              <div className="when">{e.when}</div>
-              <div>
-                <h3>{e.title}</h3>
-                <p className="tech" style={{ marginTop: "0.2rem" }}>{e.blurb}</p>
-                <details>
-                  <summary>What I did</summary>
-                  <ul>{e.points.map((p) => <li key={p}>{p}</li>)}</ul>
-                </details>
-              </div>
-            </article>
-          ))}
+          <SectionHead id="exp-h" title="Experience" label="About four years" />
+          <article className="entry">
+            <div className="when mono">Nov 2022 to now</div>
+            <div>
+              <h3>Software Engineer, Watch My Competitor</h3>
+              <p>
+                Remote from Lahore. I started on the spider projects, created about 27 of them, and learned what breaks
+                at scale: retries, proxies, blocked requests, and empty pages that look like successes. From mid-2024 I
+                built the finance data stack, then the harvesting platform around the scrapers, and since August 2025
+                the AI work above. What I enjoy most is owning a system end to end, from the queue to the dashboard.
+              </p>
+            </div>
+          </article>
+          <article className="entry">
+            <div className="when mono">Mar 2023</div>
+            <div>
+              <h3>BSc Computer Science, University of Central Punjab</h3>
+              <p>Lahore. I started work a few months before graduating.</p>
+            </div>
+          </article>
         </section>
 
-        <section className="section" id="offer" aria-labelledby="offer-h">
-          <h2 id="offer-h">What I take on</h2>
-          <div className="offer">
-            <div>
-              <h3>Web scraping and data pipelines</h3>
-              <p>Public web data delivered clean and on schedule to a sheet, a database or BigQuery, with checks that tell you when a source changes.</p>
-            </div>
-            <div>
-              <h3>Backends and APIs</h3>
-              <p>FastAPI or Django services with sign-in, tests, deployment and handover notes, so your team can own them.</p>
-            </div>
-            <div>
-              <h3>AI and LLM features</h3>
-              <p>Retrieval over your documents, agents wired into your systems, a test set that measures quality, and caching that keeps the bill down.</p>
-            </div>
-          </div>
-          <div className="prose" style={{ marginTop: "2.75rem" }}>
+        <section className="section" id="freelance" aria-labelledby="freelance-h">
+          <SectionHead id="freelance-h" title="Freelance" label="Alongside the full-time role" />
+          <div className="plain">
             <p>
-              Each project has a fixed price agreed after a short scoping conversation. If you would rather judge the
-              work first, I can start with a small paid first step. You get written updates, milestones you can check,
-              and you own the code and the data.
+              I take on web scraping and data pipelines, FastAPI backends, and AI features such as retrieval over your
+              documents, with a test set that measures quality.
             </p>
-            <p>
-              I am free before 2 pm and after 10 pm Pakistan time (UTC+5) and on weekends, and I work mostly in writing.
-            </p>
+            <ul>
+              <li>A fixed price, agreed after a short scoping conversation.</li>
+              <li>If you would rather judge the work first, a small paid first step.</li>
+              <li>Written updates, milestones you can check, and you own the code and the data.</li>
+            </ul>
           </div>
         </section>
 
         <section className="section" id="contact" aria-labelledby="contact-h">
-          <h2 id="contact-h" style={{ position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0 0 0 0)" }}>Contact</h2>
-          <p className="contact-big">Tell me what you are trying to get done and what hurts today.</p>
-          <p className="prose">
-            The quickest way to reach me is a message on <a href={LINKEDIN}>LinkedIn</a>
-            {EMAIL ? <>, or by <a href={`mailto:${EMAIL}`}>email</a></> : null}. My code is on <a href={GITHUB}>GitHub</a>.
-          </p>
+          <SectionHead id="contact-h" title="Contact" label="Lahore, UTC+5" />
+          <ul className="contact-list">
+            <li><span className="mono">Call</span><a href={CALENDLY}>Book 30 minutes on Calendly</a></li>
+            <li><span className="mono">LinkedIn</span><a href={LINKEDIN}>linkedin.com/in/ausaf--khan</a></li>
+            <li><span className="mono">GitHub</span><a href={GITHUB}>github.com/AusafKhan144</a></li>
+            {EMAIL && <li><span className="mono">Email</span><a href={`mailto:${EMAIL}`}>{EMAIL}</a></li>}
+          </ul>
         </section>
-
-        <p className="foot">Ausaf Khan, Lahore. 2026.</p>
       </main>
+
+      <footer className="foot mono">Ausaf Khan, Lahore. 2026.</footer>
     </div>
   );
 }
