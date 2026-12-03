@@ -46,6 +46,7 @@ Status: done (2026-12-03). The redesign merged in PR 1 and ausafkhan.com serves 
 - A trace panel that can be expanded from each answer, showing retrieval and tool steps.
 - The API will live at an `api.ausafkhan.com` subdomain (name still open). CORS allows only `https://ausafkhan.com`.
 - Not built in this pass. The layout keeps room for it.
+- **Character (decided 2026-12-03):** "Pip", a white clay drop. The launcher is a 64px still moved by CSS; the live 3D character appears in the open chat and loads three.js only when the visitor shows intent. Full spec: [pip/pip-mascot-spec.md](pip/pip-mascot-spec.md). Design history: [assistant-character-brief.md](assistant-character-brief.md).
 
 ## Copy rules
 
