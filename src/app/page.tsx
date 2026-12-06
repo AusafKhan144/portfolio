@@ -5,6 +5,8 @@ import PipHero from "@/components/pip/PipHero";
 const GITHUB = "https://github.com/AusafKhan144";
 const LINKEDIN = "https://www.linkedin.com/in/ausaf--khan/";
 const CALENDLY = "https://calendly.com/kausaf141/30min";
+// Public copy of the CV: no phone number or email. Rebuild it from the lane 2 CV when that changes.
+const CV = "/Ausaf_Khan_CV.pdf";
 // Optional: set NEXT_PUBLIC_CONTACT_EMAIL in the Vercel project settings to show an email link.
 const EMAIL = process.env.NEXT_PUBLIC_CONTACT_EMAIL;
 
@@ -276,6 +278,7 @@ export default function Home() {
             <li><span className="mono">Call</span><a href={CALENDLY}>Book 30 minutes on Calendly</a></li>
             <li><span className="mono">LinkedIn</span><a href={LINKEDIN}>linkedin.com/in/ausaf--khan</a></li>
             <li><span className="mono">GitHub</span><a href={GITHUB}>github.com/AusafKhan144</a></li>
+            <li><span className="mono">CV</span><a href={CV} download>Download the CV (PDF)</a></li>
             {EMAIL && <li><span className="mono">Email</span><a href={`mailto:${EMAIL}`}>{EMAIL}</a></li>}
           </ul>
         </section>
