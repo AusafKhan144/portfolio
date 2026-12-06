@@ -1,9 +1,10 @@
 "use client";
 
-// Pip: the launcher (CSS-only, loads with the page) and a preview chat panel that loads
-// the live 3D character on intent. The chat is not wired to the assistant yet.
+// Pip: the launcher (CSS-only, loads with the page) and a chat panel that loads the live
+// 3D character on intent. Questions go to the assistant's POST /chat (./api.ts).
 // Spec: docs/pip/pip-mascot-spec.md
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { ask, BOOKING_URL, MAX_QUESTION, type Answer, type Citation } from "./api";
 import type { PipHandle, PipState } from "./character";
 
 const NAME = "Pip";
@@ -16,13 +17,49 @@ const BLINK_SRC = "/pip/pip-white-blink.webp";
 // Shown on preview builds and locally; on production only with ?pip=1.
 const PREVIEW_BUILD = process.env.NEXT_PUBLIC_PIP_PREVIEW === "1";
 
-const STATES: { id: PipState; label: string; say: string }[] = [
-  { id: "idle", label: "Idle", say: HELLO },
-  { id: "think", label: "Thinking", say: "Checking my notes…" },
-  { id: "talk", label: "Talking", say: "The answer streams in here once I'm connected." },
-  { id: "none", label: "Not in notes", say: "That's not in my notes. Want to book a call with Ausaf?" },
-  { id: "happy", label: "Happy", say: "Booked! Ausaf will see you then." },
-];
+const CONV_KEY = "pip-conversation";
+
+type Msg = { id: number; from: "you" | "pip"; text: string; answer?: Answer };
+
+// How the character reacts to each kind of answer.
+const MOOD: Record<Answer["type"], PipState> = { answer: "talk", unknown: "none", decline: "idle", demo_limit: "none" };
+
+// Minimal, safe rendering of the model's markdown: **bold**, `code`, [n] citations, "- " lists.
+function inline(text: string, cites: Map<number, Citation>): ReactNode[] {
+  return text.split(/(\*\*[^*]+\*\*|`[^`]+`|\[\d{1,3}\])/g).map((part, i) => {
+    if (part.startsWith("**") && part.endsWith("**") && part.length > 4) return <strong key={i}>{part.slice(2, -2)}</strong>;
+    if (part.startsWith("`") && part.endsWith("`") && part.length > 2) return <code key={i}>{part.slice(1, -1)}</code>;
+    const m = /^\[(\d{1,3})\]$/.exec(part);
+    if (m) {
+      const c = cites.get(Number(m[1]));
+      if (!c) return null;
+      return <sup key={i} className="cite" title={c.title}>{c.url ? <a href={c.url} target="_blank" rel="noreferrer">{c.number}</a> : c.number}</sup>;
+    }
+    return <Fragment key={i}>{part}</Fragment>;
+  });
+}
+
+function Rich({ text, citations }: { text: string; citations: Citation[] }) {
+  const cites = new Map(citations.map((c) => [c.number, c]));
+  return (
+    <>
+      {text.split(/\n{2,}/).map((block, i) => {
+        const lines = block.split("\n").filter((l) => l.trim());
+        if (lines.length && lines.every((l) => /^\s*[-*] /.test(l))) {
+          return <ul key={i}>{lines.map((l, j) => <li key={j}>{inline(l.replace(/^\s*[-*] /, ""), cites)}</li>)}</ul>;
+        }
+        return <p key={i}>{inline(block, cites)}</p>;
+      })}
+    </>
+  );
+}
+
+function readConversation() {
+  try { return sessionStorage.getItem(CONV_KEY); } catch { return null; }
+}
+function saveConversation(id: string | null) {
+  try { if (id) sessionStorage.setItem(CONV_KEY, id); } catch { /* storage blocked: each question starts fresh */ }
+}
 
 let characterModule: Promise<typeof import("./character")> | null = null;
 const loadCharacter = () => (characterModule ??= import("./character"));
@@ -61,13 +98,19 @@ function PipLauncher() {
   const [open, setOpen] = useState(false);
   const [mounted, setMounted] = useState(false); // the panel stays in the DOM after the first open
   const [live, setLive] = useState(false);
-  const [state, setState] = useState<PipState>("idle");
+  const [msgs, setMsgs] = useState<Msg[]>([{ id: 0, from: "pip", text: HELLO }]);
+  const [draft, setDraft] = useState("");
+  const [pending, setPending] = useState(false);
 
   const launchRef = useRef<HTMLButtonElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const pipRef = useRef<PipHandle | null>(null);
   const greetedRef = useRef(false);
+  const threadRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const abortRef = useRef<AbortController | null>(null);
+  const moodTimer = useRef(0);
 
   const dismissNote = useCallback(() => { setNote(null); markSeen(); }, []);
 
@@ -135,7 +178,7 @@ function PipLauncher() {
   // Live character: created on first open, paused while closed, disposed on unmount.
   useEffect(() => {
     if (!open) { pipRef.current?.setRunning(false); return; }
-    closeRef.current?.focus();
+    inputRef.current?.focus(); // ready to type; Esc and the × button still close
     let cancelled = false;
     loadCharacter().then(({ createPip }) => {
       if (cancelled || !canvasRef.current) return;
@@ -158,7 +201,41 @@ function PipLauncher() {
   useEffect(() => { pipRef.current?.setTheme(dark ? "dark" : "light"); }, [dark]);
   useEffect(() => () => { pipRef.current?.dispose(); pipRef.current = null; }, []);
 
-  const pick = (s: PipState) => { setState(s); pipRef.current?.setState(s); };
+  const mood = useCallback((s: PipState) => {
+    window.clearTimeout(moodTimer.current);
+    pipRef.current?.setState(s);
+    if (s === "talk") moodTimer.current = window.setTimeout(() => pipRef.current?.setState("idle"), 2600);
+  }, []);
+  useEffect(() => () => { window.clearTimeout(moodTimer.current); abortRef.current?.abort(); }, []);
+
+  // Keep the newest message in view.
+  useEffect(() => {
+    const el = threadRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [msgs, pending]);
+
+  const send = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const question = draft.trim();
+    if (!question || pending) return;
+    setDraft("");
+    setPending(true);
+    setMsgs((m) => [...m, { id: m.length, from: "you", text: question }]);
+    mood("think");
+    const ctrl = new AbortController();
+    abortRef.current = ctrl;
+    try {
+      const answer = await ask(question, readConversation(), ctrl.signal);
+      saveConversation(answer.conversation_id);
+      setMsgs((m) => [...m, { id: m.length, from: "pip", text: answer.text, answer }]);
+      mood(MOOD[answer.type]);
+    } catch {
+      return; // aborted: the panel is gone
+    } finally {
+      setPending(false);
+      inputRef.current?.focus();
+    }
+  };
   const toggle = () => {
     if (note) dismissNote();
     if (open) { closePanel(); return; }
@@ -167,7 +244,7 @@ function PipLauncher() {
   };
 
   const phase = playing ? "play" : seenAtLoad ? "rest" : "wait";
-  const say = STATES.find((s) => s.id === state)!.say;
+  const asked = msgs.length > 1;
 
   return (
     <>
@@ -210,36 +287,62 @@ function PipLauncher() {
             <img src={OPEN_SRC} alt="" width={36} height={36} />
             <div>
               <h2 id="pip-title">{NAME} · assistant</h2>
-              <p className="mono">Preview, not connected yet</p>
+              <p className="mono">Grounded in Ausaf&apos;s notes</p>
             </div>
             <button ref={closeRef} type="button" className="close" aria-label="Close the chat" onClick={closePanel}>×</button>
           </header>
           <div className="pip-body">
-            <div className={`pip-stage${live ? " live" : ""}`}>
+            <div className={`pip-stage${live ? " live" : ""}${asked ? " compact" : ""}`}>
               <canvas ref={canvasRef} aria-hidden="true" />
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src={OPEN_SRC} alt="" width={150} height={150} />
             </div>
-            <p className="pip-say" role="status">
-              <b>{NAME.toLowerCase()}</b>
-              {say}
-            </p>
-            <fieldset className="pip-states">
-              <legend className="mono">Preview a state</legend>
-              {STATES.map((s) => (
-                <button key={s.id} type="button" aria-pressed={state === s.id} onClick={() => pick(s.id)}>
-                  {s.label}
-                </button>
+            <div className="pip-thread" ref={threadRef} role="log" aria-live="polite" aria-busy={pending}>
+              {msgs.map((m) => (
+                <div key={m.id} className={`pip-msg from-${m.from}`}>
+                  <b className="mono">{m.from === "you" ? "you" : NAME.toLowerCase()}</b>
+                  {m.from === "you" ? <p>{m.text}</p> : <Rich text={m.text} citations={m.answer?.citations ?? []} />}
+                  {m.answer && m.answer.citations.length > 0 && (
+                    <ol className="pip-sources mono" aria-label="Sources">
+                      {m.answer.citations.map((c) => (
+                        <li key={c.number} value={c.number}>
+                          {c.url ? <a href={c.url} target="_blank" rel="noreferrer">{c.title}</a> : c.title}
+                        </li>
+                      ))}
+                    </ol>
+                  )}
+                  {m.answer?.next_step?.url && (
+                    <a className="pip-next" href={m.answer.next_step.url} target="_blank" rel="noreferrer">
+                      {m.answer.next_step.label}
+                    </a>
+                  )}
+                </div>
               ))}
-            </fieldset>
+              {pending && (
+                <div className="pip-msg from-pip thinking">
+                  <b className="mono">{NAME.toLowerCase()}</b>
+                  <p>Checking my notes…</p>
+                </div>
+              )}
+            </div>
           </div>
           <div className="pip-foot">
-            <form onSubmit={(e) => e.preventDefault()}>
+            <form onSubmit={send}>
               <label htmlFor="pip-q" className="sr-only">Ask about Ausaf&apos;s work</label>
-              <input id="pip-q" type="text" placeholder="Ask about Ausaf's work" disabled />
-              <button type="submit" disabled>Ask</button>
+              <input
+                ref={inputRef}
+                id="pip-q"
+                type="text"
+                placeholder="Ask about Ausaf's work"
+                autoComplete="off"
+                maxLength={MAX_QUESTION}
+                value={draft}
+                onChange={(e) => setDraft(e.target.value)}
+                disabled={pending}
+              />
+              <button type="submit" disabled={pending || !draft.trim()}>Ask</button>
             </form>
-            <p className="mono">The assistant is still being built. Until then, <a href="https://calendly.com/kausaf141/30min">book a call</a>.</p>
+            <p className="mono">Answers come from Ausaf&apos;s notes and can miss things. For anything important, <a href={BOOKING_URL}>book a call</a>.</p>
           </div>
         </section>
       )}
