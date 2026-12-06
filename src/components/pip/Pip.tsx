@@ -178,7 +178,7 @@ function PipLauncher() {
   // Live character: created on first open, paused while closed, disposed on unmount.
   useEffect(() => {
     if (!open) { pipRef.current?.setRunning(false); return; }
-    closeRef.current?.focus();
+    inputRef.current?.focus(); // ready to type; Esc and the × button still close
     let cancelled = false;
     loadCharacter().then(({ createPip }) => {
       if (cancelled || !canvasRef.current) return;
@@ -299,7 +299,7 @@ function PipLauncher() {
             </div>
             <div className="pip-thread" ref={threadRef} role="log" aria-live="polite" aria-busy={pending}>
               {msgs.map((m) => (
-                <div key={m.id} className={`pip-msg ${m.from}`}>
+                <div key={m.id} className={`pip-msg from-${m.from}`}>
                   <b className="mono">{m.from === "you" ? "you" : NAME.toLowerCase()}</b>
                   {m.from === "you" ? <p>{m.text}</p> : <Rich text={m.text} citations={m.answer?.citations ?? []} />}
                   {m.answer && m.answer.citations.length > 0 && (
@@ -319,7 +319,7 @@ function PipLauncher() {
                 </div>
               ))}
               {pending && (
-                <div className="pip-msg pip thinking">
+                <div className="pip-msg from-pip thinking">
                   <b className="mono">{NAME.toLowerCase()}</b>
                   <p>Checking my notes…</p>
                 </div>
