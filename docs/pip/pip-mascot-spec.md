@@ -391,9 +391,11 @@ The prototype plays the greeting on load and on a Replay button. Production need
 
 ### Placement rules to build
 
-- Fixed to the bottom-right corner at every screen size.
-- Inset 24px on desktop and 16px on phones, plus the device safe-area insets. These two numbers are suggested defaults, not agreed values.
-- It must never cover page content. Give the page enough bottom padding on small screens that the last line of content clears the launcher.
+Superseded on 2026-12-07 by the "hero companion" placement (see `docs/PLAN.md`). The corner launcher and greeting note below are no longer built.
+
+- Pip stands in a card in the hero: the right column at 60rem and wider, under the intro text on narrower screens. The card holds the greeting, an ask box and three suggestion chips.
+- When the card scrolls out of view, an "Ask Pip" pill docks at the top right of the page column, plus the device safe-area insets.
+- The chat opens as a full-height panel on the right, 420px wide, and full screen under 600px.
 - Keep a visible focus ring: 2px in the site's accent colour, offset 2px.
 - Hide it when printing.
 

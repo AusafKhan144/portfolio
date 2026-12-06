@@ -41,7 +41,7 @@ Each state is triggered by an event from the assistant's backend.
 
 ## Placement and behaviour
 
-- Lives in the bottom-right corner on every screen size. It never covers the work on the page.
+- Lives in a card in the hero, with an "Ask Pip" pill at the top once the hero scrolls away (decided 2026-12-07). It never covers the work on the page.
 - Greets once per visit with one short line. One click dismisses it, and it stays dismissed for that visit.
 - Clicking it opens the chat. On phones the chat is full screen.
 - Respects reduced-motion settings with a still pose and no bouncing.
