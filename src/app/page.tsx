@@ -1,3 +1,4 @@
+import PipHero from "@/components/pip/PipHero";
 // Every fact on this page comes from the portfolio-assistant corpus. Nothing invented.
 // Internal system and repo names stay off the page: each system is described by what it does.
 
@@ -156,6 +157,8 @@ export default function Home() {
 
       <main>
         <section className="intro" aria-labelledby="intro-h">
+          <div className="intro-grid">
+            <div className="intro-text">
           <h1 id="intro-h">I build the systems that collect, process and deliver data, and the AI features on top of them.</h1>
           <p>
             I am a software engineer at Watch My Competitor, a UK competitive-intelligence SaaS. I joined in November
@@ -167,6 +170,9 @@ export default function Home() {
             I am open to AI engineer and backend engineer roles, and I take on freelance projects.{" "}
             <a href={CALENDLY}>Book a 30-minute call</a>.
           </p>
+            </div>
+            <PipHero />
+          </div>
 
           <dl className="figures">
             <div>
@@ -182,9 +188,6 @@ export default function Home() {
               <dd>from one bot-protected retail store in about 4.5 minutes, every row priced, on self-hosted browsers.</dd>
             </div>
           </dl>
-
-          {/* Reserved for the portfolio assistant (Phase 7). Hidden until it launches. */}
-          <div id="assistant" hidden />
         </section>
 
         <section className="section" id="work" aria-labelledby="work-h">

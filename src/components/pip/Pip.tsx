@@ -1,22 +1,14 @@
 "use client";
 
-// Pip: the launcher (CSS-only, loads with the page) and a chat panel that loads the live
-// 3D character on intent. Questions go to the assistant's POST /chat (./api.ts).
-// Spec: docs/pip/pip-mascot-spec.md
+// Pip's chat: a side panel that loads the live 3D character on intent, and a small "Ask Pip"
+// dock at the top of the screen once the hero card (PipHero) has scrolled away. Questions go
+// to the assistant's POST /chat (./api.ts). Spec: docs/pip/pip-mascot-spec.md
 import { Fragment, useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { ask, BOOKING_URL, MAX_QUESTION, type Answer, type Citation } from "./api";
 import type { PipHandle, PipState } from "./character";
+import { HELLO, HERO_ID, NAME, OPEN_SRC, PipStill, onPipIntent, onPipOpen } from "./shared";
 
-const NAME = "Pip";
-const HELLO = `Hi, I'm ${NAME}. Ask me what Ausaf has built.`;
 const COLOR = 0xf3f0ea;
-const SEEN_KEY = "pip-greeted";
-const OPEN_SRC = "/pip/pip-white-open.webp";
-const BLINK_SRC = "/pip/pip-white-blink.webp";
-
-// Shown on preview builds and locally; on production only with ?pip=1.
-const PREVIEW_BUILD = process.env.NEXT_PUBLIC_PIP_PREVIEW === "1";
-
 const CONV_KEY = "pip-conversation";
 
 type Msg = { id: number; from: "you" | "pip"; text: string; answer?: Answer };
@@ -64,13 +56,6 @@ function saveConversation(id: string | null) {
 let characterModule: Promise<typeof import("./character")> | null = null;
 const loadCharacter = () => (characterModule ??= import("./character"));
 
-const noop = () => () => {};
-function readSeen() {
-  try { return sessionStorage.getItem(SEEN_KEY) !== null; } catch { return false; }
-}
-function markSeen() {
-  try { sessionStorage.setItem(SEEN_KEY, "1"); } catch { /* storage blocked: greet again next page */ }
-}
 const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 function subscribeDark(cb: () => void) {
@@ -80,21 +65,8 @@ function subscribeDark(cb: () => void) {
 }
 
 export default function Pip() {
-  const enabled = useSyncExternalStore(
-    noop,
-    () => PREVIEW_BUILD || new URLSearchParams(window.location.search).has("pip"),
-    () => PREVIEW_BUILD,
-  );
-  if (!enabled) return null;
-  return <PipLauncher />;
-}
-
-function PipLauncher() {
-  // Seen earlier in this visit: the launcher is in place from the start and does not greet.
-  const seenAtLoad = useSyncExternalStore(noop, readSeen, () => false);
   const dark = useSyncExternalStore(subscribeDark, () => window.matchMedia("(prefers-color-scheme: dark)").matches, () => false);
-  const [playing, setPlaying] = useState(false);
-  const [note, setNote] = useState<string | null>(null);
+  const [heroVisible, setHeroVisible] = useState(true);
   const [open, setOpen] = useState(false);
   const [mounted, setMounted] = useState(false); // the panel stays in the DOM after the first open
   const [live, setLive] = useState(false);
@@ -102,83 +74,99 @@ function PipLauncher() {
   const [draft, setDraft] = useState("");
   const [pending, setPending] = useState(false);
 
-  const launchRef = useRef<HTMLButtonElement>(null);
-  const closeRef = useRef<HTMLButtonElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const pipRef = useRef<PipHandle | null>(null);
-  const greetedRef = useRef(false);
   const threadRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const abortRef = useRef<AbortController | null>(null);
   const moodTimer = useRef(0);
+  const returnFocus = useRef<HTMLElement | null>(null);
+  const pendingRef = useRef(false);
 
-  const dismissNote = useCallback(() => { setNote(null); markSeen(); }, []);
-
-  // Greeting: once per visit, after 2 s without input once loaded, or when the first scroll stops.
+  // The dock shows only once the hero card is out of view.
   useEffect(() => {
-    if (seenAtLoad) return;
-    let idle = 0, scrollEnd = 0;
-    const greet = () => {
-      if (greetedRef.current) return;
-      greetedRef.current = true;
-      cleanup();
-      markSeen();
-      setPlaying(true);
-      setNote(HELLO);
-    };
-    const restartIdle = () => { window.clearTimeout(idle); idle = window.setTimeout(greet, 2000); };
-    const onScroll = () => { window.clearTimeout(scrollEnd); scrollEnd = window.setTimeout(greet, 180); };
-    const start = () => {
-      restartIdle();
-      window.addEventListener("pointerdown", restartIdle);
-      window.addEventListener("keydown", restartIdle);
-      window.addEventListener("scroll", onScroll, { passive: true });
-    };
-    function cleanup() {
-      window.clearTimeout(idle); window.clearTimeout(scrollEnd);
-      window.removeEventListener("load", start);
-      window.removeEventListener("pointerdown", restartIdle);
-      window.removeEventListener("keydown", restartIdle);
-      window.removeEventListener("scroll", onScroll);
+    const hero = document.getElementById(HERO_ID);
+    if (!hero) {
+      // No hero card on this page (a 404, say): show the dock from the first frame.
+      const raf = requestAnimationFrame(() => setHeroVisible(false));
+      return () => cancelAnimationFrame(raf);
     }
-    if (document.readyState === "complete") start(); else window.addEventListener("load", start);
-    return cleanup;
-  }, [seenAtLoad]);
+    const io = new IntersectionObserver(([e]) => setHeroVisible(e.isIntersecting), { threshold: 0.15 });
+    io.observe(hero);
+    return () => io.disconnect();
+  }, []);
 
-  // Blink: swap the stills for 130 ms every 3 to 7 s.
+  // Blink: every Pip still on the page swaps frames for 130 ms every 3 to 7 s.
   useEffect(() => {
     if (reducedMotion()) return;
+    const root = document.documentElement;
     let t = 0;
     const tick = () => {
       t = window.setTimeout(() => {
-        launchRef.current?.classList.add("bl");
-        t = window.setTimeout(() => { launchRef.current?.classList.remove("bl"); tick(); }, 130);
+        root.classList.add("pip-bl");
+        t = window.setTimeout(() => { root.classList.remove("pip-bl"); tick(); }, 130);
       }, 3000 + Math.random() * 4000);
     };
     tick();
-    return () => window.clearTimeout(t);
+    return () => { window.clearTimeout(t); root.classList.remove("pip-bl"); };
   }, []);
+
+  const mood = useCallback((s: PipState) => {
+    window.clearTimeout(moodTimer.current);
+    pipRef.current?.setState(s);
+    if (s === "talk") moodTimer.current = window.setTimeout(() => pipRef.current?.setState("idle"), 2600);
+  }, []);
+
+  const send = useCallback(async (question: string) => {
+    if (!question || pendingRef.current) return;
+    pendingRef.current = true;
+    setPending(true);
+    setMsgs((m) => [...m, { id: m.length, from: "you", text: question }]);
+    mood("think");
+    const ctrl = new AbortController();
+    abortRef.current = ctrl;
+    try {
+      const answer = await ask(question, readConversation(), ctrl.signal);
+      saveConversation(answer.conversation_id);
+      setMsgs((m) => [...m, { id: m.length, from: "pip", text: answer.text, answer }]);
+      mood(MOOD[answer.type]);
+    } catch {
+      return; // aborted: the panel is gone
+    } finally {
+      pendingRef.current = false;
+      setPending(false);
+      inputRef.current?.focus();
+    }
+  }, [mood]);
+
+  const openPanel = useCallback((question?: string) => {
+    if (document.activeElement instanceof HTMLElement) returnFocus.current = document.activeElement;
+    setMounted(true);
+    setOpen(true);
+    if (question?.trim()) void send(question.trim());
+  }, [send]);
 
   const closePanel = useCallback(() => {
     setOpen(false);
-    launchRef.current?.focus(); // the launcher stays visible while the panel is open
+    const back = returnFocus.current;
+    (back && document.contains(back) ? back : document.getElementById(HERO_ID)?.querySelector("button"))?.focus();
   }, []);
 
-  // Esc closes the panel, or dismisses the greeting.
+  useEffect(() => onPipOpen(openPanel), [openPanel]);
+  useEffect(() => onPipIntent(() => { void loadCharacter(); }), []);
+
+  // Esc closes the panel.
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
-      if (open) closePanel();
-      else if (note) dismissNote();
-    };
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") closePanel(); };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [open, note, closePanel, dismissNote]);
+  }, [open, closePanel]);
 
   // Live character: created on first open, paused while closed, disposed on unmount.
   useEffect(() => {
     if (!open) { pipRef.current?.setRunning(false); return; }
-    inputRef.current?.focus(); // ready to type; Esc and the × button still close
+    inputRef.current?.focus(); // ready to type; Esc and the × button close
     let cancelled = false;
     loadCharacter().then(({ createPip }) => {
       if (cancelled || !canvasRef.current) return;
@@ -194,91 +182,51 @@ function PipLauncher() {
         }
       }
       pipRef.current.setRunning(true);
+      if (pendingRef.current) pipRef.current.setState("think");
     }).catch(() => { /* chunk failed to load: the still stays */ });
     return () => { cancelled = true; };
   }, [open, dark]);
 
   useEffect(() => { pipRef.current?.setTheme(dark ? "dark" : "light"); }, [dark]);
-  useEffect(() => () => { pipRef.current?.dispose(); pipRef.current = null; }, []);
-
-  const mood = useCallback((s: PipState) => {
+  useEffect(() => () => {
     window.clearTimeout(moodTimer.current);
-    pipRef.current?.setState(s);
-    if (s === "talk") moodTimer.current = window.setTimeout(() => pipRef.current?.setState("idle"), 2600);
+    abortRef.current?.abort();
+    pipRef.current?.dispose();
+    pipRef.current = null;
   }, []);
-  useEffect(() => () => { window.clearTimeout(moodTimer.current); abortRef.current?.abort(); }, []);
 
   // Keep the newest message in view.
   useEffect(() => {
     const el = threadRef.current;
     if (el) el.scrollTop = el.scrollHeight;
-  }, [msgs, pending]);
+  }, [msgs, pending, open]);
 
-  const send = async (e: React.FormEvent) => {
+  const submit = (e: React.FormEvent) => {
     e.preventDefault();
     const question = draft.trim();
-    if (!question || pending) return;
+    if (!question) return;
     setDraft("");
-    setPending(true);
-    setMsgs((m) => [...m, { id: m.length, from: "you", text: question }]);
-    mood("think");
-    const ctrl = new AbortController();
-    abortRef.current = ctrl;
-    try {
-      const answer = await ask(question, readConversation(), ctrl.signal);
-      saveConversation(answer.conversation_id);
-      setMsgs((m) => [...m, { id: m.length, from: "pip", text: answer.text, answer }]);
-      mood(MOOD[answer.type]);
-    } catch {
-      return; // aborted: the panel is gone
-    } finally {
-      setPending(false);
-      inputRef.current?.focus();
-    }
-  };
-  const toggle = () => {
-    if (note) dismissNote();
-    if (open) { closePanel(); return; }
-    setMounted(true);
-    setOpen(true);
+    void send(question);
   };
 
-  const phase = playing ? "play" : seenAtLoad ? "rest" : "wait";
   const asked = msgs.length > 1;
 
   return (
     <>
-      <div className={`pip ${phase}`}>
-        <div
-          className="note"
-          role="status"
-          hidden={note === null}
-          onAnimationEnd={(e) => { if (e.animationName === "pip-nout") setNote(null); }}
-        >
-          <b className="mono">{NAME.toLowerCase()} · assistant</b>
-          <span className="nt">{note}</span>
-          <button type="button" className="x" aria-label="Dismiss greeting" onClick={dismissNote}>×</button>
-        </div>
-        <button
-          ref={launchRef}
-          type="button"
-          className="launch"
-          aria-label="Open the chat about Ausaf's work"
-          aria-expanded={open}
-          aria-controls="pip-panel"
-          onPointerEnter={loadCharacter}
-          onFocus={loadCharacter}
-          onTouchStart={loadCharacter}
-          onClick={toggle}
-        >
-          <span className="lz">
-            {/* eslint-disable-next-line @next/next/no-img-element -- tiny fixed-size stills, no optimisation needed */}
-            <img className="eo" src={OPEN_SRC} alt="" width={64} height={64} />
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img className="eb" src={BLINK_SRC} alt="" width={64} height={64} />
-          </span>
-        </button>
-      </div>
+      <button
+        type="button"
+        className="pip-dock mono"
+        hidden={heroVisible || open}
+        aria-label={`Ask ${NAME} about Ausaf's work`}
+        aria-expanded={open}
+        aria-controls="pip-panel"
+        onPointerEnter={() => void loadCharacter()}
+        onFocus={() => void loadCharacter()}
+        onClick={() => openPanel()}
+      >
+        <PipStill size={30} />
+        Ask {NAME}
+      </button>
 
       {mounted && (
         <section id="pip-panel" className="pip-panel" role="dialog" aria-labelledby="pip-title" hidden={!open}>
@@ -289,7 +237,7 @@ function PipLauncher() {
               <h2 id="pip-title">{NAME} · assistant</h2>
               <p className="mono">Grounded in Ausaf&apos;s notes</p>
             </div>
-            <button ref={closeRef} type="button" className="close" aria-label="Close the chat" onClick={closePanel}>×</button>
+            <button type="button" className="close" aria-label="Close the chat" onClick={closePanel}>×</button>
           </header>
           <div className="pip-body">
             <div className={`pip-stage${live ? " live" : ""}${asked ? " compact" : ""}`}>
@@ -327,7 +275,7 @@ function PipLauncher() {
             </div>
           </div>
           <div className="pip-foot">
-            <form onSubmit={send}>
+            <form onSubmit={submit}>
               <label htmlFor="pip-q" className="sr-only">Ask about Ausaf&apos;s work</label>
               <input
                 ref={inputRef}
